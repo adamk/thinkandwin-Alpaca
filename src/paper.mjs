@@ -235,6 +235,15 @@ export function createPaperDesk(storage, {key = PAPER_KEY, seed = 10_000} = {}) 
           s.working=null;
           return s.lastNotice;
         }
+        // Even while a closing limit works, refresh the mark from newer
+        // market evidence. A missing fill must never freeze visible P&L.
+        if (w.kind === 'exit' && s.position) {
+          const market = quote(w.terms, data, now);
+          if (market && market.feed === w.source && market.older > s.position.fillTime) {
+            s.position.markDebit = round(market.pair.naturalCloseDebit);
+            s.position.fillTime = market.older;
+          }
+        }
         s.lastNotice=`Working ${w.kind}: ${f.why}`;
         return s.lastNotice;
       }
