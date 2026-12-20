@@ -1,17 +1,70 @@
-name: Read-only foundation checks
+name: Desktop and local Paper checks
 on: [push, pull_request]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   node-tests:
+    name: Offline model (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, macos-15, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '22'
       - run: npm test
+      - run: npm run build:ui
+      - run: node --test tests/desktop.test.mjs
+  macos-app:
+    name: macOS native shell
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm run build:ui
+      - run: cargo test --manifest-path src-tauri/Cargo.toml
+      - run: npx --yes @tauri-apps/cli@2 build --bundles app
+      - name: Validate generated app
+        run: |
+          app=src-tauri/target/release/bundle/macos/thinkandwin-Alpaca.app
+          test -x "$app/Contents/MacOS/thinkandwin-alpaca"
+          codesign --force --sign - "$app"
+          codesign --verify --deep --strict "$app"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thinkandwin-Alpaca-macos-test
+          path: src-tauri/target/release/bundle/macos/*.app
+          if-no-files-found: error
+  windows-app:
+    name: Windows native shell
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm run build:ui
+      - run: cargo test --manifest-path src-tauri/Cargo.toml
+      - run: npx --yes @tauri-apps/cli@2 build --bundles nsis
+      - name: Verify installer exists
+        shell: pwsh
+        run: |
+          $packages = @(Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe)
+          if ($packages.Count -lt 1) { throw 'Native Windows installer missing' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: thinkandwin-Alpaca-windows-test
+          path: src-tauri/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error

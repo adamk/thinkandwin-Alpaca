@@ -7,3 +7,6 @@ node_modules/
 *.sqlite
 out/
 local-data/
+dist/
+src-tauri/target/
+src-tauri/gen/

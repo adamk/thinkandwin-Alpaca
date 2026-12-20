@@ -13,6 +13,7 @@ test('local preview serves only allowlisted static paths, no broker proxy or wri
     assert.match(await index.text(),/thinkandwin-Alpaca/);
     assert.match(index.headers.get('content-security-policy'),/default-src 'self'/);
     assert.equal((await fetch(host+'/src/market.mjs')).status,200);
+    assert.equal((await fetch(host+'/src/paper.mjs')).status,200);
     assert.equal((await fetch(host+'/api/orders')).status,404);
     assert.equal((await fetch(host+'/local-data/anything.json')).status,404);
     assert.equal((await fetch(host+'/src/alpaca-readonly.mjs')).status,404);

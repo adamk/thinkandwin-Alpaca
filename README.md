@@ -1,43 +1,63 @@
-# thinkandwin-Alpaca — Phase 2 (read-only workbench)
+# thinkandwin-Alpaca — Phase 3 (local Paper + native desktop source)
 
-Independent, **Alpaca-oriented companion** to the original Schwab-based [thinkandwin](https://github.com/adamk/thinkandwin). **This is not the live trading app and cannot submit any orders, including Alpaca Paper orders.** It contains a usable local spread preview and an optional read-only Alpaca snapshot collector.
+An independent, MIT-licensed SPXW 0DTE credit-spread workbench for **Alpaca-oriented market data**, developed by Foxchase Trading. The Schwab edition remains in its separate [thinkandwin repository](https://github.com/adamk/thinkandwin).
 
-## Use it now (Node 20+, no npm install needed)
+> **Local simulation only.** This repository contains **no brokerage order-submission endpoint**, no Alpaca-hosted Paper order integration, and no live trading. The Paper ledger is a hypothetical quote-level model and cannot establish that a complex SPXW order would fill at a displayed price. Stops are local simulated *limit* orders: a trigger is not a fill, and a stop may remain open. No automatic end-of-day settlement is performed. This experimental software is provided as-is, without warranties.
+
+## Run the workbench now (no credentials required)
+
+Requirements: Node.js 20+. There are no npm runtime dependencies.
 
 ```bash
 npm test
 npm run dev
 ```
 
-Open the printed `http://127.0.0.1:<port>/` address in your browser. It starts with a prominently labeled **synthetic** SPXW example. Pick bull put/bear call, 5/10/20-point width, 5/10/15/20 short delta or manual strike, quantity and assumed entry pricing. Inspect available pairs, bid/ask natural credit, midpoint reference, estimated round-trip fee impact, theoretical max loss and expiration payoff chart. This workbench does **not** simulate broker executions, order fills, or historical strategy profits.
+Open the printed `http://127.0.0.1:<port>/` in a browser. The bundled example is prominently marked **SYNTHETIC**. Choose bull put/bear call, spread width, 5/10/15/20 short delta (or manual strike), quantity and a reference credit. The UI displays spread candidates, price/risk calculations and theoretical expiration P&L.
 
-### Optional real Alpaca read-only snapshot
+The **Local Paper** section lets you queue a simulated entry, then process **newer** snapshots to estimate fills at natural bid/ask quotes when both legs have adequate displayed size. You can cancel a working order, queue a manual exit, or enable a percentage-of-credit target and a credit-multiple stop. It retains a local journal, realized balance, marked equity, CSV export, and closed-equity history. After expiration day, an explicit **manual settlement estimate** can use a user-supplied official final SPX value (no broker confirmation). The reset control archives the previous local account summary and journal.
 
-Requires your own Alpaca paper API key/secret (with market-data entitlements where applicable). Credentials stay in the shell environment and the Node collector; **never enter them into the browser or source files.**
+For offline practice, choose **Advance synthetic quotes +20s** and a demo scenario. This generates completely artificial changes; resulting Paper P&L is not representative of live trading. The browser and native Paper journals are separate, and the Schwab desktop uses a different app identifier and storage namespace.
+
+## Native Tauri source (macOS and Windows)
+
+Phase 3 adds a Rust/Tauri v2 shell with **no commands, no broker network adapter, and no filesystem plugin**. The static UI is bundled under `dist/` by a reproducible build script. The app name and identifier are exclusive to Alpaca.
+
+Install Rust and Tauri's OS prerequisites (macOS Xcode Command Line Tools; Windows MSVC toolchain and WebView2), then:
+
+```bash
+npm run build:ui
+npm run desktop:dev
+# to package for this OS:
+npm run desktop:build
+```
+
+The GitHub Actions workflow builds macOS `.app` and Windows NSIS test artifacts. **A source commit or CI artifact is not a signed public release.** Never assume native packaging works until the workflow passes; the package is deliberately unsigned and requires local testing.
+
+## Read-only Alpaca quotes (separate command)
+
+This first native shell does **not** expose Alpaca credentials in the webview. To collect authorized snapshots, use the existing standalone Node GET-only collector and import successive JSON files into the UI:
 
 ```bash
 export ALPACA_KEY_ID='YOUR_PAPER_KEY'
 export ALPACA_SECRET_KEY='YOUR_PAPER_SECRET'
-node src/collect.mjs --date 2026-12-21 --feed opra
+node src/collect.mjs --date YYYY-MM-DD --feed opra
 ```
 
-On a trading day, substitute the relevant date. The command performs only GET requests and writes `local-data/SPXW-YYYY-MM-DD-opra.json`, which is ignored by git. Use the UI button **Load read-only snapshot JSON** to import it. The collector fetches the complete available SPX option chain with pagination and filters same-day PM-settled `SPXW` contracts; missing pages are rejected rather than silently truncated. It also requests `SPX` index spot from a separate subscription-gated endpoint; unavailable index value is clearly labeled rather than replaced with SPY. Use `--account` to *optionally* query a reduced set of paper account metrics. No order API calls exist.
+Select **Load read-only snapshot JSON** in the UI. Use correctly entitled OPRA feeds and ensure source timestamps are recent when comparing quotes. An OPRA request by itself doesn't prove entitlements or execution. An indicative-only feed is *not* eligible for Paper fills. Missing 0DTE Greeks disable delta auto-matching; no synthetic Greeks are produced for actual chains. The collector is not included in the native bundle and does not place brokerage orders.
 
-Use `--feed indicative` only for non-executable reference quotes. An explicit OPRA query does not on its own establish that the account has correct OPRA entitlements or exchange-equivalent execution.
+**Paper fill limitations:** Only full-quantity simulated fills are modeled, after a later quote with sufficient *displayed* leg size. No queue-priority, complex-book execution, partial fills, routing, exchange rejection, assignment, or broker state is simulated. Journal persistence uses application-local web storage; don't store account credentials in it. Monitor data manually while the app is open; background activity, settlement, and broker connectivity are not provided.
 
-**December 20, 2026 is a Sunday; no live same-day SPXW market session is expected.** Run the bundled synthetic preview now; use authorized snapshots on a session day.
+## Layout
 
-## Boundaries and next steps
+- `src/paper.mjs`: deterministic local Paper state machine; no I/O except injected storage.
+- `src/market.mjs` / `src/workbench.mjs`: shared spread, delta and payoff calculations.
+- `src/alpaca-readonly.mjs` / `src/collect.mjs`: external **GET-only** Alpaca collector; never bundled into Tauri.
+- `ui/`: local workbench with Paper controls and journal.
+- `scripts/build-ui.mjs`: static offline desktop packaging, no secret or broker modules.
+- `src-tauri/`: separate native app identifier and zero-command shell.
+- `tests/`: model, read-only adapter, persistence, failure, and packaging checks.
 
-- `src/market.mjs`: symbol/quote parsing, natural credit/debit and strict delta selector. Missing 0DTE Greeks => no automatic strike selection.
-- `src/alpaca-readonly.mjs`: fixed-host GET-only Alpaca API adapter with bounded pagination and no response-body logging.
-- `src/snapshot.mjs`, `src/collect.mjs`: minimized local snapshot export for the workbench.
-- `src/workbench.mjs`: spread selection and **theoretical** risk/payoff, including cases where short leg expires ITM but spread P&L remains positive.
-- `ui/`: local interactive quote board and payoff chart.
-- `tests/`: offline mock tests and local server access checks.
+See [Phase 3 test coverage](docs/PHASE3.md) and [adapter architecture](docs/ARCHITECTURE.md). The next work is optional automated read-only market data, more realistic lifecycle/partial-fill handling, and fully isolated Alpaca-hosted Paper integration **after** explicit sign/fee validation and failure tests. None of those order capabilities are part of Phase 3.
 
-Read [`docs/PHASE2.md`](docs/PHASE2.md) for actual scope and unresolved gaps, and [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the eventual Tauri/broker-integrations split.
-
-**No Tauri desktop bundle yet. No Alpaca-hosted Paper orders yet. No live brokerage access.** Keep the Schwab repo unchanged. Source repository: **`adamk/thinkandwin-Alpaca`**. This code is a read-only preview; no brokerage order functionality is implemented.
-
-MIT licensed. Foxchase/thinkandwin branding remains subject to the original brand terms; this project is not affiliated with Alpaca Markets. The software is experimental, provided as-is, and does not guarantee financial outcomes or order fills.
+Foxchase Trading branding is separate from the MIT software license. Not affiliated with, sponsored by or endorsed by Alpaca Markets.
