@@ -1,6 +1,11 @@
 import { buildSpreads, chooseDelta, spreadRisk, expirationPnl, normalizeWorkbenchFile } from '/src/workbench.mjs';
+import { createPaperDesk, paperMetrics, paperCsv } from '/src/paper.mjs';
 const $ = id => document.getElementById(id);
 let data = null, selected = null;
+let paperDesk = null, paperError = null, demoTick = 0;
+try { paperDesk = createPaperDesk(window.localStorage); }
+catch (e) { paperError = e.message; }
+
 const money = n => Number.isFinite(n) ? n.toLocaleString('en-US',{style:'currency',currency:'USD'}) : '—';
 const fixed = (n,p=2) => Number.isFinite(n) ? n.toFixed(p) : '—';
 const esc = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -86,8 +91,17 @@ function drawChart(spread,credit,qty,fee,center){
   const point=expirationPnl(spread,{credit,quantity:qty,feePerContractPerSide:fee,spotAtExpiration:center});
   add('circle',{cx:x(center),cy:y(point),r:5,fill:'#e3b578',stroke:'#fff','stroke-width':1});
 }
-async function load(dataObj) {
-  try {data=normalizeWorkbenchFile(dataObj);selected=null;$('strike').value='';$('futureSpot').value=data.spot||6900;paint();}
+async function load(dataObj, {keepSelection=false}={}) {
+  try {
+    data=normalizeWorkbenchFile(dataObj);
+    if (!keepSelection) {selected=null;$('strike').value='';}
+    $('futureSpot').value=data.spot||6900;
+    paint();
+    if (paperDesk) {
+      try {paperDesk.observe(data);} catch(e) {paperError=e.message;}
+    }
+    renderPaper();
+  }
   catch(e){$('warning').textContent='Cannot load snapshot: '+e.message;}
 }
 async function loadDemo(){const res=await fetch('/examples/demo.json',{cache:'no-store'});if(!res.ok)throw Error('Demo unavailable');await load(await res.json());}
@@ -95,4 +109,98 @@ $('demo').onclick=()=>loadDemo().catch(e=>$('warning').textContent=e.message);
 $('file').onchange=async ev=>{const f=ev.target.files?.[0];if(!f)return;if(f.size>8*1024*1024){$('warning').textContent='Snapshot exceeds 8 MB.';return;}try{await load(JSON.parse(await f.text()));}catch(e){$('warning').textContent='Invalid JSON: '+e.message;}finally{ev.target.value='';}};
 for(const id of ['side','width','delta'])$(''+id).onchange=()=>{selected=null;paint();};
 for(const id of ['qty','pricing','fee','strike','futureSpot'])$(id).oninput=()=>{if(id==='strike'){selected=null;$('delta').value='0';}paint();};
+
+function renderPaper(){
+  const availableDesk=Boolean(paperDesk)&&!paperError;
+  for(const id of ['paperEntry','paperClose','paperCancel','paperExport','paperReset'])$(id).disabled=!availableDesk;
+  if(!availableDesk){$('paperNotice').textContent=paperError||'Persistent Paper storage unavailable; no simulated orders allowed.';return;}
+  const s=paperDesk.snapshot(),m=paperMetrics(s);
+  $('paperBalance').textContent=money(m.balance);
+  $('paperEquity').textContent=money(m.equity);
+  $('paperPnl').textContent=money(m.pnl);
+  $('paperTrades').textContent=String(m.trades);
+  $('paperNotice').textContent=s.lastNotice;
+  $('paperArchives').textContent=s.previousAccounts.length ? s.previousAccounts.map(x=>`Previous account: ${money(x.seed)} → ${money(x.finalBalance)} (${x.closedTrades} closed trades)`).join(' · ') : 'No previous Paper accounts';
+  const p=s.position,w=s.working;
+  $('paperPosition').textContent=p ?
+    `${p.terms.shortStrike}/${p.terms.longStrike} ${p.terms.side==='P'?'put':'call'} spread · ${p.qty} contract(s) · SIMULATED ${p.credit.toFixed(2)} credit\nClosing debit mark ${fixed(p.markDebit)} · Marked P&L ${money(m.unrealized)}${w?'\nWorking '+w.reason+' '+w.kind+' limit '+fixed(w.limit):'\nAwaiting newer quotes'}` :
+    w ? `Working ${w.kind.toUpperCase()} ${w.terms.shortStrike}/${w.terms.longStrike} · Limit ${fixed(w.limit)} · ${w.qty} spread(s). Awaiting a NEW snapshot.` : 'No open Paper position or working order.';
+  $('paperEntry').disabled=!selected||Boolean(p||w);
+  $('paperClose').disabled=!p||Boolean(w);
+  $('paperCancel').disabled=!w;
+  $('paperReset').disabled=Boolean(p||w);
+  drawPaperEquity(s, m);
+  const events=s.history.slice(-20).reverse();
+  $('paperHistory').innerHTML=events.length?events.map(x=>`<tr><td>${esc(x.at?when(x.at):'—')}</td><td>${esc(x.event)}</td><td>${esc(x.spread||'—')}</td><td>${x.price==null?'—':fixed(x.price)}</td><td>${x.pnl==null?'—':money(x.pnl)}</td></tr>`).join(''):'<tr><td colspan="5">No Paper activity</td></tr>';
+}
+function drawPaperEquity(s,m){
+  const svg=$('paperEquityChart');svg.replaceChildren();
+  const NS='http://www.w3.org/2000/svg';
+  const create=(name,attrs,label)=>{const el=document.createElementNS(NS,name);
+    for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));
+    if(label!=null)el.textContent=label;svg.append(el);return el;};
+  const points=[...s.equityCurve.map(x=>x.equity)];
+  if(s.position)points.push(m.equity); // Unrealized last point is only a mark.
+  const min=Math.min(...points),max=Math.max(...points);
+  const span=Math.max(1,max-min),low=min-span*.12,high=max+span*.12;
+  const X=i=>75+(points.length<2?0:i/(points.length-1)*775);
+  const Y=n=>120-(n-low)/(high-low)*88;
+  for(const tick of [min,max]){create('line',{x1:70,y1:Y(tick),x2:860,y2:Y(tick),stroke:'#294653'});
+    create('text',{x:8,y:Y(tick)+3,fill:'#9eb5b9','font-size':10},money(tick).replace(/\.00$/,''));}
+  const d=points.map((n,i)=>`${i?'L':'M'}${X(i)} ${Y(n)}`).join(' ');
+  create('path',{d,fill:'none',stroke:'#FCD72B','stroke-width':3,'stroke-linecap':'round'});
+  if(s.position)create('circle',{cx:X(points.length-1),cy:Y(m.equity),r:5,fill:'#e3b578'});
+  create('text',{x:80,y:138,fill:'#9eb5b9','font-size':10},
+    `${s.equityCurve.length-1} closed trade(s)${s.position?' · last dot is an unrealized mark':''}`);
+}
+function runPaper(action){
+  if(!paperDesk){renderPaper();return;}
+  try{action();paperError=null;}catch(e){paperError=null;$('paperNotice').textContent=e.message;return;}
+  renderPaper();
+}
+$('paperEntry').onclick=()=>runPaper(()=>{
+  if(!selected||!data)throw Error('Choose a fresh SPXW spread before queuing Paper entry.');
+  const limit=$('pricing').value==='mid'?selected.midpoint:selected.naturalCredit;
+  paperDesk.submitEntry({spread:selected,data,limitCredit:limit,qty:Number($('qty').value),
+    fee:Number($('fee').value),take:Number($('paperTake').value),stop:Number($('paperStop').value),
+    perTradeCap:Number($('paperCap').value),dailyLoss:Number($('paperDaily').value),
+    dailyEntries:Number($('paperEntries').value)});
+});
+$('paperClose').onclick=()=>runPaper(()=>{
+  if(!data)throw Error('Import a current quote snapshot first.');
+  paperDesk.queueExit({data,limitDebit:Number($('paperCloseLimit').value),reason:'MANUAL'});
+});
+$('paperCancel').onclick=()=>runPaper(()=>paperDesk.cancelWorking());
+$('paperReset').onclick=()=>runPaper(()=>{
+  if(!confirm('Reset the local Paper account? Previous trade history will be archived locally.'))return;
+  paperDesk.reset(Number($('paperSeed').value));
+});
+$('paperExport').onclick=()=>runPaper(()=>{
+  const csv=paperCsv(paperDesk.snapshot());
+  const blob=new Blob([csv],{type:'text/csv;charset=utf-8'});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');a.href=url;a.download='thinkandwin-Alpaca-paper.csv';a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+});
+$('demoAdvance').onclick=()=>{
+  if(!data||data.source.feedRequested!=='synthetic'){
+    $('paperNotice').textContent='Advance synthetic ticks only after selecting Reset synthetic demo.';return;
+  }
+  const mode=$('demoMotion').value;
+  const s=paperDesk?.snapshot(),terms=s?.working?.terms||s?.position?.terms||selected;
+  const base=Date.parse(data.capturedAt);
+  demoTick+=1;
+  const rows=data.rows.map(r=>{
+    const x={...r,time:r.time+20000};
+    if(terms && r.symbol===terms.short && mode!=='flat') {
+      const diff=mode==='entry'?0.20:mode==='favorable'?-0.20:0.35;
+      x.bid=Math.max(0.01,Math.round((r.bid+diff)*100)/100);
+      x.ask=Math.max(x.bid,Math.round((r.ask+diff)*100)/100);
+    }
+    return x;
+  });
+  load({...data,capturedAt:new Date(base+20000).toISOString(),rows,
+    warnings:[`SYNTHETIC DEMO tick ${demoTick}. Manufactured prices are NOT real quotes or fills.`]},
+    {keepSelection:true}).catch(e=>$('paperNotice').textContent=e.message);
+};
 loadDemo().catch(e=>$('warning').textContent=e.message);

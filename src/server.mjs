@@ -8,6 +8,7 @@ const types = {html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-
 const pages = new Map([
   ['/','ui/index.html'], ['/ui/main.js','ui/main.js'], ['/ui/style.css','ui/style.css'],
   ['/src/market.mjs','src/market.mjs'], ['/src/workbench.mjs','src/workbench.mjs'],
+  ['/src/paper.mjs','src/paper.mjs'],
   ['/examples/demo.json','examples/demo.json'],
 ]);
 export function createPreviewServer() {
@@ -28,6 +29,6 @@ export function createPreviewServer() {
 }
 if (process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
   createPreviewServer().listen(0,'127.0.0.1',function () {
-    console.log(`thinkandwin-Alpaca read-only preview: http://127.0.0.1:${this.address().port}/`);
+    console.log(`thinkandwin-Alpaca local Paper preview: http://127.0.0.1:${this.address().port}/`);
   });
 }
