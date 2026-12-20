@@ -15,7 +15,7 @@ npm run dev
 
 Open the printed `http://127.0.0.1:<port>/` in a browser. The bundled example is prominently marked **SYNTHETIC**. Choose bull put/bear call, spread width, 5/10/15/20 short delta (or manual strike), quantity and a reference credit. The UI displays spread candidates, price/risk calculations and theoretical expiration P&L.
 
-The **Local Paper** section lets you queue a simulated entry, then process **newer** snapshots to estimate fills at natural bid/ask quotes when both legs have adequate displayed size. You can cancel a working order, queue a manual exit, or enable a percentage-of-credit target and a credit-multiple stop. It retains a local journal, realized balance, marked equity, CSV export, and closed-equity history. The reset control archives the previous local account summary and journal.
+The **Local Paper** section lets you queue a simulated entry, then process **newer** snapshots to estimate fills at natural bid/ask quotes when both legs have adequate displayed size. You can cancel a working order, queue a manual exit, or enable a percentage-of-credit target and a credit-multiple stop. It retains a local journal, realized balance, marked equity, CSV export, and closed-equity history. After expiration day, an explicit **manual settlement estimate** can use a user-supplied official final SPX value (no broker confirmation). The reset control archives the previous local account summary and journal.
 
 For offline practice, choose **Advance synthetic quotes +20s** and a demo scenario. This generates completely artificial changes; resulting Paper P&L is not representative of live trading. The browser and native Paper journals are separate, and the Schwab desktop uses a different app identifier and storage namespace.
 

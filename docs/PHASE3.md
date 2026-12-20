@@ -13,7 +13,8 @@
 4. Percentage capture and credit-multiple stop monitoring, with trigger
    **distinct from** later limit fill; unmatched closing limits remain working.
 5. Realized and marked P&L, fee estimates, current balance, closed-equity
-   series, CSV journal export, reset with limited prior-account archival.
+   series, CSV journal export, explicit next-day manual intrinsic settlement
+   estimate (user-supplied official SPX level), and reset with limited prior-account archival.
 6. Clearly labeled synthetic demo tick controls and optional import of successive
    authorized OPRA snapshots. No other source can be silently labeled OPRA.
 7. Negative tests for storage loss/corruption, ambiguous repeated quotes, wrong

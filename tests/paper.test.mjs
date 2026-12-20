@@ -141,6 +141,17 @@ test('new session cannot auto-settle or silently close old SPXW position',()=>{
  assert.equal(a.snapshot().history.filter(x=>x.event==='EXIT_FILLED').length,0);
 });
 
+test('only explicit post-expiration manual settlement can close an expired unquoted Paper position',()=>{
+ const a=createPaperDesk(mem());entry(a);let d=tick(demo);a.observe(d);
+ assert.throws(()=>a.settle({spot:6858,confirmation:'SETTLE 2026-12-18',at:Date.parse('2026-12-18T21:00:00Z')}),/after expiration day/);
+ assert.throws(()=>a.settle({spot:6858,confirmation:'WRONG',at:Date.parse('2026-12-20T15:00:00Z')}),/confirmation/);
+ a.settle({spot:6858,confirmation:'SETTLE 2026-12-18',at:Date.parse('2026-12-20T15:00:00Z')});
+ const s=a.snapshot();assert.equal(s.position,null);
+ assert.equal(s.history.at(-1).reason,'MANUAL_SETTLEMENT_ESTIMATE');
+ assert.equal(s.history.at(-1).price,2);
+ assert.equal(s.balance,9831); // (.33 - 2.00) * 100 - $2 estimated fees
+});
+
 test('webview export contains no brokerage request code and has distinct app identifier',()=>{
  const conf=JSON.parse(readFileSync('src-tauri/tauri.conf.json','utf8'));
  assert.equal(conf.identifier,'com.foxchasetrading.thinkandwin.alpaca');

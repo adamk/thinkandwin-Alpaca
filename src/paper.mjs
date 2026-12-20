@@ -279,6 +279,37 @@ export function createPaperDesk(storage, {key = PAPER_KEY, seed = 10_000} = {}) 
     });
   }
 
+  /** Explicit post-expiration bookkeeping; NOT an official settlement feed. */
+  function settle({spot, confirmation, at = Date.now()} = {}) {
+    if (!state.position || state.working) throw Error('Settle only an open Paper position without a working exit.');
+    const p=state.position;
+    if (!Number.isFinite(spot) || spot <= 0 || confirmation !== `SETTLE ${p.date}` ||
+        !Number.isFinite(at)) throw Error('Provide a verified final SPX level and explicit settlement confirmation.');
+    const components=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',
+      year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(at))
+      .filter(x=>['year','month','day'].includes(x.type)).map(x=>[x.type,x.value]));
+    const etDate=`${components.year}-${components.month}-${components.day}`;
+    // Deliberately wait until the next Eastern calendar day; no intraday marks
+    // or early-close assumptions are ever interpreted as final settlement.
+    if (etDate <= p.date) throw Error('Manual settlement is only available after expiration day.');
+    const short=p.terms.side==='P'?Math.max(0,p.terms.shortStrike-spot):Math.max(0,spot-p.terms.shortStrike);
+    const long=p.terms.side==='P'?Math.max(0,p.terms.longStrike-spot):Math.max(0,spot-p.terms.longStrike);
+    const debit=Math.max(0,Math.min(p.terms.width,short-long));
+    return change(s=>{
+      const old=s.position;
+      const pnl=round((old.credit-debit)*100*old.qty-4*old.fee*old.qty);
+      s.balance=round(s.balance+pnl);
+      record(s,{at,event:'EXIT_FILLED',date:old.date,id:newId(),qty:old.qty,
+        reason:'MANUAL_SETTLEMENT_ESTIMATE',price:round(debit),openingCredit:old.credit,pnl,
+        fees:round(4*old.fee*old.qty),spread:`${old.terms.shortStrike}/${old.terms.longStrike} ${old.terms.side}`,
+        note:`Manually supplied final SPX ${spot}. Intrinsic debit estimate; settlement fees and official cash processing unverified.`});
+      s.equityCurve.push({at,equity:s.balance});
+      s.position=null;
+      s.lastNotice=`Manual PAPER settlement estimate entered at SPX ${spot}. No brokerage settlement verified.`;
+      return s.lastNotice;
+    });
+  }
+
   function reset(seed) {
     if (state.position || state.working) throw Error('Close positions and cancel working Paper orders before resetting.');
     const fresh=blankPaper(seed);
@@ -290,7 +321,7 @@ export function createPaperDesk(storage, {key = PAPER_KEY, seed = 10_000} = {}) 
       return s.accountId;
     });
   }
-  return Object.freeze({snapshot,submitEntry,queueExit,cancelWorking,observe,reset});
+  return Object.freeze({snapshot,submitEntry,queueExit,cancelWorking,observe,settle,reset});
 }
 
 export function paperMetrics(s) {

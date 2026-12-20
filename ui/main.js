@@ -112,7 +112,7 @@ for(const id of ['qty','pricing','fee','strike','futureSpot'])$(id).oninput=()=>
 
 function renderPaper(){
   const availableDesk=Boolean(paperDesk)&&!paperError;
-  for(const id of ['paperEntry','paperClose','paperCancel','paperExport','paperReset'])$(id).disabled=!availableDesk;
+  for(const id of ['paperEntry','paperClose','paperCancel','paperExport','paperReset','paperSettle'])$(id).disabled=!availableDesk;
   if(!availableDesk){$('paperNotice').textContent=paperError||'Persistent Paper storage unavailable; no simulated orders allowed.';return;}
   const s=paperDesk.snapshot(),m=paperMetrics(s);
   $('paperBalance').textContent=money(m.balance);
@@ -129,6 +129,7 @@ function renderPaper(){
   $('paperClose').disabled=!p||Boolean(w);
   $('paperCancel').disabled=!w;
   $('paperReset').disabled=Boolean(p||w);
+  $('paperSettle').disabled=!p||Boolean(w);
   drawPaperEquity(s, m);
   const events=s.history.slice(-20).reverse();
   $('paperHistory').innerHTML=events.length?events.map(x=>`<tr><td>${esc(x.at?when(x.at):'—')}</td><td>${esc(x.event)}</td><td>${esc(x.spread||'—')}</td><td>${x.price==null?'—':fixed(x.price)}</td><td>${x.pnl==null?'—':money(x.pnl)}</td></tr>`).join(''):'<tr><td colspan="5">No Paper activity</td></tr>';
@@ -174,6 +175,14 @@ $('paperCancel').onclick=()=>runPaper(()=>paperDesk.cancelWorking());
 $('paperReset').onclick=()=>runPaper(()=>{
   if(!confirm('Reset the local Paper account? Previous trade history will be archived locally.'))return;
   paperDesk.reset(Number($('paperSeed').value));
+});
+$('paperSettle').onclick=()=>runPaper(()=>{
+  const s=paperDesk.snapshot(),p=s.position;
+  if(!p)throw Error('No open Paper spread.');
+  const spot=Number($('paperSettlementSpot').value);
+  if(!Number.isFinite(spot)||spot<=0)throw Error('Enter a positive official final SPX level.');
+  if(!confirm('Record a MANUAL Paper-only expiration settlement using SPX '+spot+'? This is not an official broker settlement.'))return;
+  paperDesk.settle({spot,confirmation:'SETTLE '+p.date});
 });
 $('paperExport').onclick=()=>runPaper(()=>{
   const csv=paperCsv(paperDesk.snapshot());
