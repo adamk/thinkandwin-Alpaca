@@ -95,7 +95,7 @@ async function load(dataObj, {keepSelection=false}={}) {
   try {
     data=normalizeWorkbenchFile(dataObj);
     if (!keepSelection) {selected=null;$('strike').value='';}
-    $('futureSpot').value=data.spot||6900;
+    if (!keepSelection) $('futureSpot').value=data.spot||6900;
     paint();
     if (paperDesk) {
       try {paperDesk.observe(data);} catch(e) {paperError=e.message;}
@@ -105,8 +105,85 @@ async function load(dataObj, {keepSelection=false}={}) {
   catch(e){$('warning').textContent='Cannot load snapshot: '+e.message;}
 }
 async function loadDemo(){const res=await fetch('/examples/demo.json',{cache:'no-store'});if(!res.ok)throw Error('Demo unavailable');await load(await res.json());}
-$('demo').onclick=()=>loadDemo().catch(e=>$('warning').textContent=e.message);
-$('file').onchange=async ev=>{const f=ev.target.files?.[0];if(!f)return;if(f.size>8*1024*1024){$('warning').textContent='Snapshot exceeds 8 MB.';return;}try{await load(JSON.parse(await f.text()));}catch(e){$('warning').textContent='Invalid JSON: '+e.message;}finally{ev.target.value='';}};
+$('demo').onclick=()=>{cancelNativePolling();
+// Phase 4 read-only native market adapter. The webview never receives API keys.
+// Browser previews have no IPC and retain file-import/synthetic behavior only.
+let nativeTimer = null, nativeRequest = false, nativeGeneration = 0;
+const hasNative = Boolean(window.__TAURI__?.core?.invoke);
+$('nativeControls').hidden = !hasNative;
+function cancelNativePolling() {
+  nativeGeneration++;
+  clearTimeout(nativeTimer);
+  nativeTimer = null;
+  $('nativeAuto').checked = false;
+}
+function scheduleNative() {
+  clearTimeout(nativeTimer);
+  if (!hasNative || !$('nativeAuto').checked || data?.source?.provider !== 'Alpaca' || data?.source?.feedRequested !== $('nativeFeed').value) return;
+  nativeTimer = setTimeout(refreshNativePair, 10000);
+}
+async function refreshNativePair() {
+  if (!hasNative || !$('nativeAuto').checked || nativeRequest || data?.source?.provider !== 'Alpaca' || data?.source?.feedRequested !== $('nativeFeed').value) return;
+  const generation = nativeGeneration;
+  const s=paperDesk?.snapshot();
+  const target=s?.working?.terms || s?.position?.terms || selected;
+  if (!target?.short || !target?.long) {
+    $('nativeStatus').textContent='Select a quoted SPXW spread before automatic pair refresh.';
+    scheduleNative();return;
+  }
+  nativeRequest = true;
+  try {
+    const fresh=await window.__TAURI__.core.invoke('alpaca_pair', {
+      short:target.short,long:target.long,feed:$('nativeFeed').value
+    });
+    if (generation !== nativeGeneration) return;
+    const rows=new Map(data.rows.map(row=>[row.symbol,row]));
+    for(const row of fresh.rows)rows.set(row.symbol,row);
+    // Retain other cached symbols for the board, but the existing 15s freshness
+    // check immediately excludes older quotes from selection and Paper fills.
+    await load({...fresh,rows:[...rows.values()],spot:data.spot,spotTime:data.spotTime,
+      source:{...data.source,feedRequested:fresh.source.feedRequested},
+      warnings:fresh.warnings},{keepSelection:true});
+    $('nativeStatus').textContent='Read-only selected-pair refresh: '+new Date().toLocaleTimeString()+
+      ' · '+fresh.rows.length+' legs · no orders';
+  } catch(error) {
+    if(generation===nativeGeneration){
+      const msg=String(error);
+      $('nativeStatus').textContent='Read-only refresh failed: '+msg;
+      // An HTTP rate-limit or rejected entitlement should not be retried
+      // automatically every 10 seconds.
+      if(/HTTP 4(01|03|29)|same-day SPXW/.test(msg))cancelNativePolling();
+    }
+  } finally {nativeRequest=false; if(generation===nativeGeneration)scheduleNative();}
+}
+$('nativeFetch').onclick=async()=>{
+  if(!hasNative||nativeRequest)return;
+  cancelNativePolling();nativeRequest=true;
+  $('nativeFetch').disabled=true;
+  $('nativeStatus').textContent='Retrieving read-only same-day SPXW chain…';
+  try {
+    const snap=await window.__TAURI__.core.invoke('alpaca_chain',{feed:$('nativeFeed').value});
+    await load(snap);
+    $('nativeStatus').textContent='Chain loaded: '+snap.rows.length+' quotes · OPRA access not independently verified.';
+  }catch(error){$('nativeStatus').textContent='Chain unavailable: '+String(error);}
+  finally {nativeRequest=false;$('nativeFetch').disabled=false;}
+};
+$('nativeAuto').onchange=()=>{
+  nativeGeneration++;
+  clearTimeout(nativeTimer);
+  if($('nativeAuto').checked && (data?.source?.provider !== 'Alpaca' || data?.source?.feedRequested !== $('nativeFeed').value)){
+    $('nativeAuto').checked=false;
+    $('nativeStatus').textContent='Fetch a live Alpaca chain before enabling automatic pair refresh.';
+  }
+  else scheduleNative();
+};
+$('nativeFeed').onchange=()=>{
+  cancelNativePolling();
+  $('nativeStatus').textContent='Feed changed. Fetch a fresh chain before enabling pair refresh.';
+};
+
+loadDemo().catch(e=>$('warning').textContent=e.message);};
+$('file').onchange=async ev=>{const f=ev.target.files?.[0];if(!f)return;cancelNativePolling();if(f.size>8*1024*1024){$('warning').textContent='Snapshot exceeds 8 MB.';return;}try{await load(JSON.parse(await f.text()));}catch(e){$('warning').textContent='Invalid JSON: '+e.message;}finally{ev.target.value='';}};
 for(const id of ['side','width','delta'])$(''+id).onchange=()=>{selected=null;paint();};
 for(const id of ['qty','pricing','fee','strike','futureSpot'])$(id).oninput=()=>{if(id==='strike'){selected=null;$('delta').value='0';}paint();};
 
@@ -212,4 +289,81 @@ $('demoAdvance').onclick=()=>{
     warnings:[`SYNTHETIC DEMO tick ${demoTick}. Manufactured prices are NOT real quotes or fills.`]},
     {keepSelection:true}).catch(e=>$('paperNotice').textContent=e.message);
 };
+
+// Phase 4 read-only native market adapter. The webview never receives API keys.
+// Browser previews have no IPC and retain file-import/synthetic behavior only.
+let nativeTimer = null, nativeRequest = false, nativeGeneration = 0;
+const hasNative = Boolean(window.__TAURI__?.core?.invoke);
+$('nativeControls').hidden = !hasNative;
+function cancelNativePolling() {
+  nativeGeneration++;
+  clearTimeout(nativeTimer);
+  nativeTimer = null;
+  $('nativeAuto').checked = false;
+}
+function scheduleNative() {
+  clearTimeout(nativeTimer);
+  if (!hasNative || !$('nativeAuto').checked || data?.source?.provider !== 'Alpaca' || data?.source?.feedRequested !== $('nativeFeed').value) return;
+  nativeTimer = setTimeout(refreshNativePair, 10000);
+}
+async function refreshNativePair() {
+  if (!hasNative || !$('nativeAuto').checked || nativeRequest || data?.source?.provider !== 'Alpaca' || data?.source?.feedRequested !== $('nativeFeed').value) return;
+  const generation = nativeGeneration;
+  const s=paperDesk?.snapshot();
+  const target=s?.working?.terms || s?.position?.terms || selected;
+  if (!target?.short || !target?.long) {
+    $('nativeStatus').textContent='Select a quoted SPXW spread before automatic pair refresh.';
+    scheduleNative();return;
+  }
+  nativeRequest = true;
+  try {
+    const fresh=await window.__TAURI__.core.invoke('alpaca_pair', {
+      short:target.short,long:target.long,feed:$('nativeFeed').value
+    });
+    if (generation !== nativeGeneration) return;
+    const rows=new Map(data.rows.map(row=>[row.symbol,row]));
+    for(const row of fresh.rows)rows.set(row.symbol,row);
+    // Retain other cached symbols for the board, but the existing 15s freshness
+    // check immediately excludes older quotes from selection and Paper fills.
+    await load({...fresh,rows:[...rows.values()],spot:data.spot,spotTime:data.spotTime,
+      source:{...data.source,feedRequested:fresh.source.feedRequested},
+      warnings:fresh.warnings},{keepSelection:true});
+    $('nativeStatus').textContent='Read-only selected-pair refresh: '+new Date().toLocaleTimeString()+
+      ' · '+fresh.rows.length+' legs · no orders';
+  } catch(error) {
+    if(generation===nativeGeneration){
+      const msg=String(error);
+      $('nativeStatus').textContent='Read-only refresh failed: '+msg;
+      // An HTTP rate-limit or rejected entitlement should not be retried
+      // automatically every 10 seconds.
+      if(/HTTP 4(01|03|29)|same-day SPXW/.test(msg))cancelNativePolling();
+    }
+  } finally {nativeRequest=false; if(generation===nativeGeneration)scheduleNative();}
+}
+$('nativeFetch').onclick=async()=>{
+  if(!hasNative||nativeRequest)return;
+  cancelNativePolling();nativeRequest=true;
+  $('nativeFetch').disabled=true;
+  $('nativeStatus').textContent='Retrieving read-only same-day SPXW chain…';
+  try {
+    const snap=await window.__TAURI__.core.invoke('alpaca_chain',{feed:$('nativeFeed').value});
+    await load(snap);
+    $('nativeStatus').textContent='Chain loaded: '+snap.rows.length+' quotes · OPRA access not independently verified.';
+  }catch(error){$('nativeStatus').textContent='Chain unavailable: '+String(error);}
+  finally {nativeRequest=false;$('nativeFetch').disabled=false;}
+};
+$('nativeAuto').onchange=()=>{
+  nativeGeneration++;
+  clearTimeout(nativeTimer);
+  if($('nativeAuto').checked && (data?.source?.provider !== 'Alpaca' || data?.source?.feedRequested !== $('nativeFeed').value)){
+    $('nativeAuto').checked=false;
+    $('nativeStatus').textContent='Fetch a live Alpaca chain before enabling automatic pair refresh.';
+  }
+  else scheduleNative();
+};
+$('nativeFeed').onchange=()=>{
+  cancelNativePolling();
+  $('nativeStatus').textContent='Feed changed. Fetch a fresh chain before enabling pair refresh.';
+};
+
 loadDemo().catch(e=>$('warning').textContent=e.message);

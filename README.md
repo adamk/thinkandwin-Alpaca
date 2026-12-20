@@ -1,4 +1,4 @@
-# thinkandwin-Alpaca — Phase 3 (local Paper + native desktop source)
+# thinkandwin-Alpaca — Local Paper + native read-only market data
 
 An independent, MIT-licensed SPXW 0DTE credit-spread workbench for **Alpaca-oriented market data**, developed by Foxchase Trading. The Schwab edition remains in its separate [thinkandwin repository](https://github.com/adamk/thinkandwin).
 
@@ -21,7 +21,7 @@ For offline practice, choose **Advance synthetic quotes +20s** and a demo scenar
 
 ## Native Tauri source (macOS and Windows)
 
-Phase 3 adds a Rust/Tauri v2 shell with **no commands, no broker network adapter, and no filesystem plugin**. The static UI is bundled under `dist/` by a reproducible build script. The app name and identifier are exclusive to Alpaca.
+Phase 3 introduced an offline Rust/Tauri v2 shell. Phase 4.1 adds only read-only Alpaca quote commands (no order or filesystem plugin). The static UI is bundled under `dist/` by a reproducible build script. The app name and identifier are exclusive to Alpaca.
 
 Install Rust and Tauri's OS prerequisites (macOS Xcode Command Line Tools; Windows MSVC toolchain and WebView2), then:
 
@@ -34,9 +34,23 @@ npm run desktop:build
 
 The GitHub Actions workflow builds macOS `.app` and Windows NSIS test artifacts. **A source commit or CI artifact is not a signed public release.** Never assume native packaging works until the workflow passes; the package is deliberately unsigned and requires local testing.
 
+## Phase 4.1: Native read-only quotes (developer preview)
+
+The Tauri app now has **GET-only** Alpaca SPXW chain retrieval and 10-second
+selected/open spread pair polling. No account/order writes or hosted Paper
+orders are implemented. Pass paper API credentials to the native *process*
+through `ALPACA_KEY_ID` and `ALPACA_SECRET_KEY`, then use **Fetch live SPXW
+chain** in the Data Source card. The web browser preview remains offline.
+
+Do not enter credentials in browser forms, commit them or treat quote-level
+Paper fills as actual fills. OPRA must be explicitly requested and entitled;
+indicative is reference-only. Alpaca SPX spot and 0DTE Greeks may be absent.
+This development bootstrap is not secure, persistent credential onboarding.
+See [Phase 4 native data scope and limitations](docs/PHASE4.md).
+
 ## Read-only Alpaca quotes (separate command)
 
-This first native shell does **not** expose Alpaca credentials in the webview. To collect authorized snapshots, use the existing standalone Node GET-only collector and import successive JSON files into the UI:
+For external/offline collection and import, the standalone Node GET-only collector remains available:
 
 ```bash
 export ALPACA_KEY_ID='YOUR_PAPER_KEY'
@@ -55,7 +69,7 @@ Select **Load read-only snapshot JSON** in the UI. Use correctly entitled OPRA f
 - `src/alpaca-readonly.mjs` / `src/collect.mjs`: external **GET-only** Alpaca collector; never bundled into Tauri.
 - `ui/`: local workbench with Paper controls and journal.
 - `scripts/build-ui.mjs`: static offline desktop packaging, no secret or broker modules.
-- `src-tauri/`: separate native app identifier and zero-command shell.
+- `src-tauri/`: separate native identifier and GET-only market adapter (no orders).
 - `tests/`: model, read-only adapter, persistence, failure, and packaging checks.
 
 See [Phase 3 test coverage](docs/PHASE3.md) and [adapter architecture](docs/ARCHITECTURE.md). The next work is optional automated read-only market data, more realistic lifecycle/partial-fill handling, and fully isolated Alpaca-hosted Paper integration **after** explicit sign/fee validation and failure tests. None of those order capabilities are part of Phase 3.

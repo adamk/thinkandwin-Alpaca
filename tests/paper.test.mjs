@@ -152,10 +152,17 @@ test('only explicit post-expiration manual settlement can close an expired unquo
  assert.equal(s.balance,9831); // (.33 - 2.00) * 100 - $2 estimated fees
 });
 
-test('webview export contains no brokerage request code and has distinct app identifier',()=>{
+test('webview has only read-only native market commands and isolated identifier',()=>{
  const conf=JSON.parse(readFileSync('src-tauri/tauri.conf.json','utf8'));
  assert.equal(conf.identifier,'com.foxchasetrading.thinkandwin.alpaca');
- assert.match(readFileSync('src-tauri/src/main.rs','utf8'),/NO invoke handlers/);
- assert.doesNotMatch(readFileSync('src-tauri/src/main.rs','utf8'),/invoke_handler\(/);
+ const native=readFileSync('src-tauri/src/main.rs','utf8');
+ assert.match(native,/alpaca_chain/);
+ assert.match(native,/alpaca_pair/);
+ const market=readFileSync('src-tauri/src/market.rs','utf8');
+ assert.match(market,/const CHAIN_URL/);
+ assert.match(market,/get_json/);
+ assert.doesNotMatch(market,/\.post\(|\.put\(|\.patch\(|\.delete\(/);
+ assert.doesNotMatch(market,/\/v2\/orders|trade_updates/);
+ assert.equal(JSON.parse(readFileSync('src-tauri/tauri.conf.json','utf8')).app.withGlobalTauri,true);
  assert.match(readFileSync('ui/index.html','utf8'),/SIMULATED · NOT ALPACA PAPER/);
 });

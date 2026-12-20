@@ -8,9 +8,16 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "withGlobalTauri": false,
+    "withGlobalTauri": true,
     "windows": [
-      {"label": "main", "title": "thinkandwin-Alpaca | Local Paper", "width": 1360, "height": 950, "minWidth": 900, "minHeight": 680}
+      {
+        "label": "main",
+        "title": "thinkandwin-Alpaca | Read-only Quotes + Local Paper",
+        "width": 1360,
+        "height": 950,
+        "minWidth": 900,
+        "minHeight": 680
+      }
     ],
     "security": {
       "csp": "default-src 'self'; img-src 'self' data:; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
@@ -19,6 +26,11 @@
   "bundle": {
     "active": true,
     "category": "Finance",
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.icns", "icons/icon.ico"]
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
   }
 }
