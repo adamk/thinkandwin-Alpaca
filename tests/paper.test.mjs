@@ -75,6 +75,7 @@ test('stop places a closing limit rather than instantly claiming a fill',()=>{
  assert.equal(before.history.filter(e=>e.event==='EXIT_FILLED').length,0);
  const worse=tick(d,{shortShift:.25});a.observe(worse);
  assert(a.snapshot().working,'stop limit cannot assume a fill after further adverse move');
+ assert(a.snapshot().position.markDebit > before.position.markDebit,'unfilled exit must keep updating marked equity');
  const recover=tick(worse,{shortShift:-.25});a.observe(recover);
  assert.equal(a.snapshot().working,null);
  assert.equal(a.snapshot().position,null);
